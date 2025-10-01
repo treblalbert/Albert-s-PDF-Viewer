@@ -169,12 +169,16 @@ class PDFReader:
         self.left_frame.pack(side=tk.LEFT, fill=tk.Y)
         self.left_frame.pack_propagate(False)
         
-        # Thumbnails frame with scrollbar
+        # Thumbnails frame with scrollbar - FIXED SCROLLBAR VISIBILITY
         self.thumb_frame = ttk.Frame(self.left_frame)
         self.thumb_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
         
-        self.thumb_canvas = tk.Canvas(self.thumb_frame)
-        self.thumb_scrollbar = ttk.Scrollbar(self.thumb_frame, orient=tk.VERTICAL, command=self.thumb_canvas.yview)
+        # Create a frame to hold canvas and scrollbar
+        self.thumb_container = ttk.Frame(self.thumb_frame)
+        self.thumb_container.pack(fill=tk.BOTH, expand=True)
+        
+        self.thumb_canvas = tk.Canvas(self.thumb_container, highlightthickness=0)
+        self.thumb_scrollbar = ttk.Scrollbar(self.thumb_container, orient=tk.VERTICAL, command=self.thumb_canvas.yview)
         self.thumb_scrollable_frame = ttk.Frame(self.thumb_canvas)
         
         self.thumb_scrollable_frame.bind(
@@ -185,6 +189,7 @@ class PDFReader:
         self.thumb_canvas.create_window((0, 0), window=self.thumb_scrollable_frame, anchor="nw")
         self.thumb_canvas.configure(yscrollcommand=self.thumb_scrollbar.set)
         
+        # Pack with proper side parameters to make scrollbar visible
         self.thumb_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.thumb_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         
@@ -206,6 +211,7 @@ class PDFReader:
         ttk.Button(self.toolbar_frame, text="Zoom Out", command=self.zoom_out).pack(side=tk.LEFT, padx=2)
         ttk.Button(self.toolbar_frame, text="Add Marker", command=self.add_marker).pack(side=tk.LEFT, padx=2)
         ttk.Button(self.toolbar_frame, text="Toggle Theme", command=self.toggle_theme).pack(side=tk.LEFT, padx=2)
+        ttk.Button(self.toolbar_frame, text="Show Help", command=self.show_splash_screen).pack(side=tk.LEFT, padx=2)
         
         # Page navigation
         ttk.Button(self.toolbar_frame, text="◀ Previous", command=self.previous_page).pack(side=tk.LEFT, padx=(20, 2))
@@ -448,19 +454,34 @@ class PDFReader:
                         self.save_markers()
                         self.update_markers_dropdown()
                         self.display_page()  # Refresh main view
-                        # Refresh thumbnails
-                        self.refresh_thumbnails()
+                        # Refresh thumbnails - FIXED: Use update_thumbnails_markers instead
+                        self.update_thumbnails_markers()
                     break
     
     def refresh_thumbnails(self):
-        """Refresh all thumbnails to update marker displays"""
-        # Clear existing thumbnails
+        """Refresh all thumbnails to update marker displays - FIXED VERSION"""
+        # Instead of destroying all thumbnails, just update the marker displays
+        self.update_thumbnails_markers()
+    
+    def update_thumbnails_markers(self):
+        """Update marker displays on existing thumbnails without recreating them"""
+        if not self.current_pdf:
+            return
+            
+        # Clear existing marker frames from all thumbnails
         for widget in self.thumb_scrollable_frame.winfo_children():
-            widget.destroy()
-        
-        # Reload thumbnails
-        if self.current_pdf:
-            threading.Thread(target=self.load_thumbnails_thread, daemon=True).start()
+            if hasattr(widget, 'page_num'):
+                # Find and remove any existing marker frames
+                for child in widget.winfo_children():
+                    if isinstance(child, ttk.Frame) and len(child.winfo_children()) > 0:
+                        # Check if this is a marker frame by looking for color indicator
+                        for grandchild in child.winfo_children():
+                            if isinstance(grandchild, tk.Frame):
+                                child.destroy()
+                                break
+                
+                # Add updated markers
+                self.draw_marker_on_thumbnail(widget, widget.page_num)
     
     def thumbnail_click(self, page_num):
         """Handle thumbnail click"""
@@ -599,8 +620,8 @@ class PDFReader:
                         self.save_markers()
                         self.update_markers_dropdown()
                         self.display_page()  # Refresh main view
-                        # Refresh thumbnails
-                        self.refresh_thumbnails()
+                        # Refresh thumbnails - FIXED: Use update_thumbnails_markers instead
+                        self.update_thumbnails_markers()
                     break
     
     def on_canvas_right_click(self, event):
@@ -648,7 +669,7 @@ class PDFReader:
                     self.save_markers()
                     self.update_markers_dropdown()
                     self.display_page()  # Refresh to remove marker
-                    self.refresh_thumbnails()  # Refresh thumbnails
+                    self.update_thumbnails_markers()  # Refresh thumbnails
     
     def go_to_page(self):
         """Go to specified page"""
@@ -774,7 +795,8 @@ class PDFReader:
             self.save_markers()
             self.update_markers_dropdown()
             self.display_page()
-            self.refresh_thumbnails()  # Refresh thumbnails to show updated marker
+            # FIXED: Use update_thumbnails_markers instead of refresh_thumbnails
+            self.update_thumbnails_markers()
             
             marker_dialog.destroy()
         
@@ -831,13 +853,15 @@ class PDFReader:
             entry_bg = "#4b4b4b"
             entry_fg = "#ffffff"
             thumb_selected_bg = "#4b4b4b"
+            scrollbar_bg = "#404040"
         else:
             bg_color = "#f0f0f0"
             fg_color = "#000000"
-            canvas_bg = "white"
-            entry_bg = "white"
-            entry_fg = "black"
+            canvas_bg = "#ffffff"
+            entry_bg = "#ffffff"
+            entry_fg = "#000000"
             thumb_selected_bg = "#e1e1e1"
+            scrollbar_bg = "#d0d0d0"
         
         # Configure styles
         style = ttk.Style()
@@ -849,20 +873,29 @@ class PDFReader:
         self.right_frame.configure(style="Main.TFrame")
         self.toolbar_frame.configure(style="Main.TFrame")
         self.pdf_frame.configure(style="Main.TFrame")
+        self.thumb_frame.configure(style="Main.TFrame")
+        self.thumb_container.configure(style="Main.TFrame")
         
         # Configure canvas
         self.canvas.configure(bg=canvas_bg, highlightbackground=bg_color)
         self.thumb_canvas.configure(bg=bg_color, highlightbackground=bg_color)
         
-        # Configure scrollbars
-        self.v_scrollbar.configure(style="Main.Vertical.TScrollbar")
-        self.h_scrollbar.configure(style="Main.Horizontal.TScrollbar")
-        self.thumb_scrollbar.configure(style="Main.Vertical.TScrollbar")
+        # Configure scrollbars - FIXED: Make scrollbars visible
+        style.configure("Vertical.TScrollbar", background=scrollbar_bg, troughcolor=bg_color)
+        style.configure("Horizontal.TScrollbar", background=scrollbar_bg, troughcolor=bg_color)
+        
+        self.v_scrollbar.configure(style="Vertical.TScrollbar")
+        self.h_scrollbar.configure(style="Horizontal.TScrollbar")
+        self.thumb_scrollbar.configure(style="Vertical.TScrollbar")
         
         # Configure entry widgets
         self.page_entry.configure(background=entry_bg, foreground=entry_fg)
         
-        # Apply theme to all existing widgets
+        # Create style for selected thumbnail
+        style.configure("SelectedThumb.TFrame", background=thumb_selected_bg)
+        style.configure("Main.TFrame", background=bg_color)
+        
+        # Apply to all existing widgets
         self.apply_theme_to_window(self.root)
         
         # Redisplay current page to update markers
